@@ -1,34 +1,36 @@
 # override-desk
 
-A small tool for the two places where people, not pipelines, change reporting data: **business overrides** (correcting a number the source system got wrong) and **manual files** (budgets and adjustments that arrive as spreadsheets).
+A small tool for the two places where people change reporting data by hand instead of a pipeline. One is business overrides, where someone corrects a number the source system got wrong. The other is manual files, like budgets and adjustments that come in as spreadsheets.
 
-Both are risky. A quiet edit in a reporting table can move a dashboard by thousands of dollars with no trace of who did it or why. In a SOC 1 or SOX environment the questions are always the same: who asked for the change, who approved it, was the approver someone else, was it checked before it went live, and can you prove all of that months later?
+Both are risky. A quiet edit in a reporting table can move a dashboard by thousands of dollars, and nobody knows who did it or why. In a SOC 1 or SOX setup the auditor always asks the same things. Who asked for the change? Who approved it, and was that a different person? Was it checked before it went live, and can you prove it months later?
 
-override-desk answers those questions with code instead of a spreadsheet log.
+I made override-desk to answer those questions with code instead of a spreadsheet log.
 
 ## What it enforces
 
-**Overrides**
+### Overrides
 
-- Three separate roles: a **requester** raises it (with a reason and a ticket number), an **approver** approves it, an **operator** applies it.
-- Nobody approves their own request. The person who applies it can't be the approver.
-- Before applying, the operator's step checks that the value still exists and hasn't changed since the request. If the source moved, the request has to be raised again.
-- The source table is never edited. Applied overrides live in their own table and the reporting view puts them on top, so the original value is always visible and reverting is one command.
-- After applying, the month's report total must move by exactly the override amount. If anything else moved, the change is rolled back.
+- There are three separate roles. A requester raises the override with a reason and a ticket number, an approver approves it, and an operator applies it.
+- Nobody can approve their own request, and the person who applies it can't be the one who approved it.
+- Before applying, it checks that the value still exists and hasn't changed since the request. If the source changed, the request has to be raised again.
+- The source table is never edited. Applied overrides sit in their own table and the reporting view puts them on top, so the original value is always there and a revert is one command.
+- After applying, the month's report total has to move by exactly the override amount. If anything else moved, the change is rolled back.
 
-**Manual files** (rules per file type in `config/contracts.yml`)
+### Manual files
 
-- File name must follow the agreed pattern. The SHA-256 of the file is recorded and the same file can't be submitted twice.
-- Submitted by the due day of the month.
-- Exact columns, types that parse, required values, allowed codes, value ranges. Every problem is reported at once, with line numbers, so the sender can fix the file in one go.
-- A control file (`.ctl`) with the row count and amount total comes with each file and must match.
+The rules for each file type are in `config/contracts.yml`.
+
+- The file name has to follow the agreed pattern. The SHA-256 of the file is saved, so the same file can't be sent twice.
+- It has to come in by the due day of the month.
+- Columns must match exactly, values must parse, and required values, allowed codes and ranges are checked. Every problem is reported at once with its line number, so the sender can fix the file in one go.
+- Each file comes with a control file (`.ctl`) that has the row count and the amount total, and those must match.
 - The file's owner approves it, and the owner can't be the person who sent it.
-- At load time the file must still have the same hash as when it was approved; it's loaded under its intake id and reconciled again against the control totals.
+- When it is loaded, the file must still have the same hash as when it was approved. It is loaded under its intake id and checked again against the control totals.
 
-**Audit trail**
+### Audit trail
 
-- Every action, including refused ones, goes into an append-only log. Refusals matter: they show the controls stopping something.
-- Each entry stores the hash of the one before it. Editing or deleting any entry breaks the chain at that point, and `audit verify` names the entry.
+- Every action goes into an append-only log, and that includes the refused ones. I think refusals are important because they show the controls stopping something.
+- Each entry saves the hash of the entry before it. If anyone edits or deletes an entry the chain breaks at that point, and `audit verify` names the entry.
 - `evidence --month` exports what an auditor asks for: the override register, the manual file register, the full audit log, a summary of exceptions, and SHA-256 sums of the pack.
 
 ## Quick start
@@ -53,11 +55,11 @@ python -m desk audit verify
 python -m desk evidence --month 2026-10
 ```
 
-Users and roles are in `config/roles.yml` (`--as` stands in for a real login).
+Users and roles are in `config/roles.yml`. The `--as` option stands in for a real login.
 
 ## Output
 
-This is the output of `python scripts/demo.py`: a month of activity including the things the controls are there to stop.
+This is the output of `python scripts/demo.py`. It runs one month of activity, including the things the controls are there to stop.
 
 #### Load the curated NOI data the reports read
 
@@ -147,7 +149,7 @@ $ python -m desk override request --as priya --property P002 --month 2026-10 --i
 REFUSED: an override needs a reason and a ticket number
 ```
 
-#### A request that's approved, then reverted after month-end review
+#### A request that is approved, then reverted after the month-end review
 
 ```text
 $ python -m desk override request --as priya --property P002 --month 2026-10 --item recoveries --value 51000 --reason "CAM true-up" --ticket FIN-2304
@@ -321,23 +323,23 @@ evidence/2026-10/
 
 ## Decisions
 
-- **Overrides are a layer, not an edit.** Keeping the source value means an override can always be explained ("the system said X, finance approved Y on this date for this reason") and undone.
-- **Refused actions are logged.** An empty exceptions list could mean nobody tried anything or that nothing was recorded. Logging refusals tells those apart.
-- **The tool validates; people approve.** The operator role can apply and load, but it can't approve anything. Business owners decide what the numbers should be; the data team makes sure the change is applied correctly.
-- **Problems are reported all at once.** Rejecting a file for its first error and then its second wastes the sender's morning.
-- **DuckDB and YAML.** Easy to run anywhere. In a real setup the same rules would sit in front of a warehouse table, and roles would come from AD groups.
+- Overrides are a layer on top, not an edit. Because the source value is kept, an override can always be explained ("the system said X, finance approved Y on this date for this reason") and undone.
+- Refused actions are logged. An empty exceptions list could mean nobody tried anything, or that nothing was recorded, and logging refusals tells those two apart.
+- The tool checks and people approve. The operator role can apply and load but can't approve anything. Business owners decide what the numbers should be, and the data team makes sure the change goes in correctly.
+- All problems in a file are reported together. Rejecting a file for the first error and then for the second one wastes the sender's morning.
+- I used DuckDB and YAML so it runs anywhere. In a real setup the same rules would sit in front of a warehouse table, and the roles would come from AD groups.
 
 ## What I learned
 
-- **Separation of duties is easy to say and easy to get wrong.** Checking roles wasn't enough: someone can hold both requester and approver roles, so the rule has to compare people on each specific override, not just roles.
-- **Never edit the source to fix it.** Keeping overrides as a layer on top of the original data means every reported number can be explained, and undoing a change is one command instead of a restore.
-- **Log the refusals.** At first I only logged successful actions. Then the evidence pack couldn't show that the controls had ever stopped anything. Refused attempts turned out to be the most useful part of it.
-- **Validate the file the way the sender thinks.** Rejecting a spreadsheet at the first error means three round trips by email. Listing every problem with its line number lets the sender fix it once.
-- **Check the file again at load time.** Approving a file and loading it are separate moments. Comparing the SHA-256 at load stops a file being edited after it was approved.
-- **A hash chain is simple and catches a lot.** Each audit entry storing the previous entry's hash took about forty lines, and it pinpoints exactly which entry was changed.
+- Separation of duties is easy to say and easy to get wrong. Checking roles was not enough, because one person can have both the requester and approver roles. So the rule has to compare the actual people on each override.
+- I learned to never edit the source to fix it. With overrides as a layer on top of the original data, every reported number can be explained, and undoing a change is one command instead of a restore.
+- Log the refusals. At first I only logged the actions that worked, and then the evidence pack couldn't show that the controls ever stopped anything. The refused attempts turned out to be the most useful part.
+- I think file checks should match how the sender works. Rejecting a spreadsheet at the first error means three emails back and forth. Listing every problem with its line number lets them fix it once.
+- Check the file again when loading it. Approving a file and loading it happen at different times, so comparing the SHA-256 at load stops someone editing the file after it was approved.
+- A hash chain is simple and catches a lot. Saving the previous entry's hash in each audit entry took about forty lines of code, and it shows exactly which entry was changed.
 
 ## Limitations
 
-- `--as` is trust-based. A real deployment needs an actual login so the recorded user can't be typed in.
-- Someone with direct database access could rebuild the whole audit chain from scratch. Sending each day's last hash to write-once storage (or a ticket) would make that detectable.
-- One file type (`capex_budget`) is configured; adding another is a new block in `contracts.yml` plus a target table.
+- `--as` is based on trust. A real deployment needs a proper login, so nobody can type in someone else's name.
+- Someone with direct database access could rebuild the whole audit chain from scratch. Sending each day's last hash to write-once storage, or to a ticket, would make that visible.
+- Only one file type (`capex_budget`) is set up. Adding another one means a new block in `contracts.yml` and a target table.
